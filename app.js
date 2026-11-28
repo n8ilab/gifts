@@ -9,7 +9,7 @@ const COL = { kays: '#7c3aed', florys: '#c8102e', gammys: '#0f766e', patschkes: 
 const PAL = ['#0e7490', '#be185d', '#4d7c0f', '#9333ea', '#b91c1c', '#0369a1', '#a16207', '#047857'];
 const famCol = f => COL[f] || PAL[[...String(f)].reduce((a, c) => a + c.charCodeAt(0), 0) % PAL.length];
 const ST = { idea: 'Idea', ordered: 'Ordered', delivered: 'Delivered', wrapped: 'Wrapped' }, STK = Object.keys(ST);
-const FR = { parent: ['👪', 'Parent'], santa: ['🎅', 'Santa'], stocking: ['🧦', 'Stocking'] };
+const FR = { parent: ['👪', 'Parent'], santa: ['🎅', 'Santa'], stocking: ['🧦', 'Stocking'], elf: ['🧝', 'Elf'] };
 const EK = { party: '🎉', program: '🎭', travel: '✈️', church: '⛪', school: '🏫', other: '📌' }, MK = { eve: '🌙 Christmas Eve', day: '🎄 Christmas Day', other: '🍽️ Gathering' };
 const DC = { appetizer: 'Appetizers', main: 'Mains', side: 'Sides', bread: 'Bread', dessert: 'Desserts', drink: 'Drinks', other: 'Other' };
 let TOK = localStorage.getItem('np.tok'), S = null, TAB = 'hq', SUB = {}, VIEWP = null, PF = 'all', PEOPLE0 = null, PIN = '', LUSER = null, IDLE = Date.now(), PEND = null, PH = {}, OFFLINE = false;
@@ -144,6 +144,7 @@ function vHQ() {
   const n = days(), xd = xmasDate();
   let h = `<div class="card hero"><div class="gold" style="font-weight:800;letter-spacing:1px;font-size:12px">COUNTDOWN</div><div class="big">${n === 0 ? '🎄 Today!' : n}</div><div class="mut">${n === 0 ? 'Merry Christmas, ' + esc(S.me.name) + '!' : (n === 1 ? 'sleep' : 'sleeps') + ' till Christmas · ' + xd.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
     <div class="stat" style="margin-top:12px"><div><b>${wrapped}/${G.length}</b><small>Wrapped</small></div><div><b>${sent}/${cards.length}</b><small>Cards sent</small></div><div><b>${dishes}</b><small>Dishes I bring</small></div></div></div>`;
+  h += elfCard();
   const okq = (S.wishes || []).filter(w => w.ok === false && w.canApprove);
   if (okq.length) h += `<div class="h">🗳️ Gift ideas waiting for your OK (${okq.length})</div><div class="card">` + okq.slice(0, 6).map(w => `<div class="row"><span style="font-size:22px">💡</span><div class="t"><b>${esc(w.title)}</b><small>for ${esc(pName(w.for))} · from ${esc(pName(w.by))}${w.price ? ' · ' + money(w.price) : ''}</small></div><div class="two" style="gap:6px;margin:0"><button class="btn sm claim" onclick="approveWish('${w.id}')">👍 OK</button><button class="btn sm ghost" onclick="declineWish('${w.id}')">✕</button></div></div>`).join('') + `</div>`;
   const mineWait = (S.wishes || []).filter(w => w.ok === false && w.by === uid()); if (mineWait.length) h += `<div class="mut" style="margin:6px 4px">⏳ ${mineWait.length} of your suggestion${mineWait.length > 1 ? 's are' : ' is'} waiting for an OK.</div>`;
@@ -157,6 +158,18 @@ function vHQ() {
   const mem = (S.memories || []).filter(m => m.photo).slice(-3).reverse();
   if (mem.length) h += `<div class="h"><span>📸 Memories</span><a class="lk" href="#" onclick="go('season','memories');return false">All →</a></div><div class="gal">${mem.map(m => `<figure onclick="go('season','memories')">${img(m.photo, '')}<figcaption>${esc(m.caption || '')}<small>${esc(pName(m.by))}</small></figcaption></figure>`).join('')}</div>`;
   $('view').innerHTML = h;
+}
+// 🧝 11/28 (Natalie): gifts marked From = Elf. The elf picks one at random to deliver (same pick all day; tap to re-roll).
+let ELFROLL = 0;
+function elfPick() {
+  const all = (S.gifts || []).filter(g => g.from === 'elf'); if (!all.length) return null;
+  const pool = all.filter(g => g.status !== 'wrapped'), use = pool.length ? pool : all, key = todayIso() + ':' + ELFROLL; let hsh = 7; for (const ch of key) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  return use[hsh % use.length];
+}
+function elfCard() {
+  if (kid() || !(S.gifts || []).some(g => g.from === 'elf')) return '';
+  const g = elfPick(); if (!g) return '';
+  return `<div class="h">🧝 The elf's pick for tonight</div><div class="card" style="border-color:var(--gold)"><div class="row"><span style="font-size:30px">🧝</span><div class="t"><b>${esc(g.title)}</b><small>for ${esc(rName(g.to))}${g.hide ? ' · 🤫 ' + esc(g.hide) : ''} · ${ST[g.status]}</small></div><button class="btn sm ghost" onclick="ELFROLL++;render()">🎲 Another</button></div><div class="mut" style="margin-top:6px">Mark gifts From “🧝 Elf” in the planner. The elf picks one at random each night.</div></div>`;
 }
 function snapIdea() {
   const ppl = S.people.filter(p => p.id !== uid()), cs = S.contacts || [];
@@ -252,7 +265,7 @@ function planGifts() {
   const totB = Object.values(S.budgets || {}).reduce((a, b) => a + Object.values(b).reduce((x, y) => x + y, 0), 0);
   let h = `<div class="stat"><div><b>${money(spent)}</b><small>Spent</small></div><div><b>${totB ? money(Math.max(0, totB - spent)) : '–'}</b><small>Left</small></div><div><b>${G.filter(g => g.status === 'wrapped').length}/${G.length}</b><small>Wrapped</small></div></div>`;
   if (totB) h += `<div class="bar" style="margin:8px 4px 0"><i class="${spent > totB ? 'over' : ''}" style="width:${Math.min(100, spent / totB * 100)}%"></i></div>`;
-  h += `<div class="chips" style="margin-top:12px">${[['all', 'All'], ['todo', 'Not wrapped'], ['idea', '💭 Ideas'], ['santa', '🎅 Santa'], ['stocking', '🧦 Stocking']].map(([k, l]) => `<button class="${PF === k ? 'on' : ''}" onclick="PF='${k}';render()">${l}</button>`).join('')}<button onclick="printView('gifts')">🖨 Print</button><button onclick="printView('wrap')">🎀 Wrap list</button></div>`;
+  h += `<div class="chips" style="margin-top:12px">${[['all', 'All'], ['todo', 'Not wrapped'], ['idea', '💭 Ideas'], ['santa', '🎅 Santa'], ['stocking', '🧦 Stocking'], ['elf', '🧝 Elf']].map(([k, l]) => `<button class="${PF === k ? 'on' : ''}" onclick="PF='${k}';render()">${l}</button>`).join('')}<button onclick="printView('gifts')">🖨 Print</button><button onclick="printView('wrap')">🎀 Wrap list</button></div>`;
   const rs = planRecips(), keys = Object.keys(rs).sort((a, b) => rName(a.split('|')[1]).localeCompare(rName(b.split('|')[1])));
   const flt = g => PF === 'all' || (PF === 'todo' ? g.status !== 'wrapped' : PF === 'idea' ? g.status === 'idea' : g.from === PF);
   if (!keys.length) h += `<div class="card">${empty('🎁', 'Nothing yet. Tap <b>＋ Add a gift</b>, snap an idea in a store, or claim things from wish lists.')}</div>`;
