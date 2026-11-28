@@ -621,6 +621,7 @@ function vMore() {
     h += `<div class="h">🖨 Print</div><div class="card"><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm ghost" onclick="printView('gifts')">Gift list</button><button class="btn sm ghost" onclick="printView('wrap')">Wrapping schedule</button><button class="btn sm ghost" onclick="printView('grocery')">Grocery list</button><button class="btn sm ghost" onclick="printView('cards')">Card labels</button></div></div>`;
   }
   h += `<div class="h">🎨 Look</div><div class="card"><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm ${PREF.theme === 'dark' ? 'g' : 'ghost'}" onclick="savePref('theme','${PREF.theme === 'dark' ? '' : 'dark'}');render()">${PREF.theme === 'dark' ? '🌙 Dark on' : '☀️ Light'}</button><button class="btn sm ${PREF.snow ? 'g' : 'ghost'}" onclick="savePref('snow',${!PREF.snow});render()">${PREF.snow ? '❄️ Snow on' : '❄️ Let it snow'}</button></div></div>`;
+  h += `<div class="h">🔄 App</div><div class="card"><button class="btn sm ghost" onclick="freshApp()">Get the latest version</button> <span class="mut">Use this if something new isn't showing up.</span></div>`;
   h += `<div class="h">🔐 My code</div><div class="card"><button class="btn sm ghost" onclick="pinSheet()">Change my 4-number code</button>${!kid() ? ` <button class="btn sm ghost" onclick="resetSheet()">Reset a kid's code</button>` : ''}</div>`;
   h += `<div class="h">📲 Put it on your phone</div><div class="card mut">iPhone/iPad: Safari → <b>Share</b> → <b>Add to Home Screen</b>. Android: <b>⋮</b> → <b>Add to Home screen</b>. It opens like an app and remembers what you saw last, even offline.</div>`;
   h += `<button class="btn wide" onclick="signOut()">🔒 Sign out</button><div class="mut" style="text-align:center;margin-top:10px">North Pole v2 · made with 🎄 for the family</div>`;
@@ -683,7 +684,15 @@ function snowAll() { if (SNOWING || !PREF.snow) return; SNOWING = true; const c 
   const F = Array.from({ length: 90 }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: Math.random() * 2.2 + .8, s: Math.random() * .7 + .3, w: Math.random() * 2 }));
   (function t() { if (!PREF.snow) { SNOWING = false; x.clearRect(0, 0, c.width, c.height); return; } x.clearRect(0, 0, c.width, c.height); x.fillStyle = 'rgba(255,255,255,.85)'; for (const f of F) { f.y += f.s; f.x += Math.sin((f.y + f.w * 100) / 40) * .3; if (f.y > c.height) { f.y = -3; f.x = Math.random() * c.width; } x.beginPath(); x.arc(f.x, f.y, f.r, 0, 7); x.fill(); } requestAnimationFrame(t); })(); }
 applyPrefs();
-if ('serviceWorker' in navigator && !localStorage.getItem('np.nosw')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && !localStorage.getItem('np.nosw')) {
+  const had = !!navigator.serviceWorker.controller;   // an update takes over: reload once so people see the new version right away
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !window.__npr) { window.__npr = 1; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function freshApp() {   // More > Get the latest version: drop the saved copy and reload
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
+  location.reload();
+}
 (async () => {
   const go0 = new URLSearchParams(location.search).get('go');
   if (TOK) {
