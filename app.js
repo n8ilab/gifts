@@ -275,13 +275,19 @@ function recipOptions(sel) {
   const extra = [...new Set((S.gifts || []).map(g => g.to).concat(Object.values(S.budgets || {}).flatMap(Object.keys)).filter(r => r.startsWith('n:')))].map(r => [r, r.slice(2)]);
   return [...ppl, ...cs, ...extra].map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`).join('') + `<option value="__new">＋ Someone else…</option>`;
 }
+function recipChecks(sel) {   // 11/28 (Natalie): tick several people and add the same gift to all of them
+  const ppl = S.people.filter(p => p.id !== uid()).map(p => [`u:${p.id}`, p.name, S.families[p.family] || '']), cs = (S.contacts || []).map(c => [`c:${c.id}`, c.name, c.rel || 'my people']);
+  const row = ([v, n, sub]) => `<label class="ck" style="display:flex;gap:8px;align-items:center;padding:5px 4px"><input type="checkbox" class="rc" value="${esc(v)}" ${v === sel ? 'checked' : ''}><span>${esc(n)}${sub ? ` <small class="mut">${esc(sub)}</small>` : ''}</span></label>`;
+  return `<div style="max-height:210px;overflow:auto;border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:4px 8px">${[...ppl, ...cs].map(row).join('')}</div>`;
+}
 const seg = (name, opts, cur) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 const bindSeg = () => document.querySelectorAll('[data-seg] button').forEach(b => b.onclick = () => b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)));
 const segV = n => document.querySelector(`[data-seg="${n}"] .on`).dataset.v;
 function addGift(rk, own, id) {
   PEND = null; const g = id ? S.gifts.find(x => x.id === id) : { to: rk || '', status: 'idea', from: 'parent', owner: own || uid(), cat: 'gift' };
   sheet(`<h3><span>${id ? 'Edit gift' : '＋ Add a gift'}</span><button class="x" onclick="closeSheet()">✕</button></h3>
-    <label>For</label><select class="in" id="gTo">${recipOptions(g.to)}</select><input class="in" id="gNew" placeholder="Name (teacher, neighbor, aunt…)" style="display:none;margin-top:6px">
+    ${id ? `<label>For</label><select class="in" id="gTo">${recipOptions(g.to)}</select><input class="in" id="gNew" placeholder="Name (teacher, neighbor, aunt…)" style="display:none;margin-top:6px">`
+      : `<label>For <span class="mut" id="gCnt" style="text-transform:none;font-weight:400"></span></label>${recipChecks(g.to)}<input class="in" id="gNew" placeholder="＋ Someone else (teacher, neighbor, aunt…)" style="margin-top:6px">`}
     <label>Gift</label><input class="in" id="gT" value="${esc(g.title)}" placeholder="What is it?">
     <div class="two"><div><label>Cost</label><input class="in" id="gC" inputmode="decimal" value="${g.cost || ''}" placeholder="$"></div><div><label>Store</label><input class="in" id="gS" value="${esc(g.store)}" placeholder="Amazon, Target…"></div></div>
     <label>Status</label>${seg('status', STK.map(k => [k, ST[k]]), g.status)}
@@ -291,12 +297,19 @@ function addGift(rk, own, id) {
     ${phField(g.photo, 'Picture of it')}
     <div style="display:flex;gap:8px;margin-top:14px">${id ? `<button class="btn ghost" onclick="delGift('${id}')">🗑</button>` : ''}<button class="btn wide" id="gGo">Save</button></div>`);
   bindSeg();
-  const sel = $('gTo'); if (!g.to) sel.value = '__new'; const chk = () => $('gNew').style.display = sel.value === '__new' ? 'block' : 'none'; sel.onchange = chk; chk();
+  const sel = $('gTo'); if (sel) { if (!g.to) sel.value = '__new'; var chk = () => $('gNew').style.display = sel.value === '__new' ? 'block' : 'none'; sel.onchange = chk; chk(); }
+  else { const cnt = () => { const n = document.querySelectorAll('.rc:checked').length; $('gCnt').textContent = n ? '· ' + n + ' selected' : '· tick everyone getting it'; }; document.querySelectorAll('.rc').forEach(c => c.onchange = cnt); cnt(); }
   $('gGo').onclick = async () => {
-    const to = sel.value === '__new' ? 'n:' + $('gNew').value.trim() : sel.value; if (to === 'n:') return toast('Who is it for?');
-    const nt = $('gN').value;
-    const r = await act('gift.save', { id, owner: g.owner, to, title: $('gT').value, cost: $('gC').value, store: $('gS').value, status: segV('status'), from: segV('from'), cat: $('gCat').value, hide: $('gH').value, note: nt, link: /^https?:/.test(nt) ? nt : '' }, 'Saved');
-    await flushPhoto('gift', r); closeSheet();
+    const nt = $('gN').value, base = { owner: g.owner, title: $('gT').value, cost: $('gC').value, store: $('gS').value, status: segV('status'), from: segV('from'), cat: $('gCat').value, hide: $('gH').value, note: nt, link: /^https?:/.test(nt) ? nt : '' };
+    if (id) {   // editing one gift
+      const to = sel.value === '__new' ? 'n:' + $('gNew').value.trim() : sel.value; if (to === 'n:') return toast('Who is it for?');
+      const r = await act('gift.save', { id, ...base, to }, 'Saved'); await flushPhoto('gift', r); closeSheet(); return;
+    }
+    const tos = [...document.querySelectorAll('.rc:checked')].map(c => c.value), nn = $('gNew').value.trim(); if (nn) tos.push('n:' + nn);
+    if (!tos.length) return toast('Tick who it is for');
+    const photo = PEND; $('gGo').disabled = true; let done = 0;
+    for (const to of tos) { try { const r = await act('gift.save', { ...base, to }); done++; if (photo) { PEND = photo; await flushPhoto('gift', r); } } catch (e) { break; } }
+    PEND = null; if (done) toast(done === 1 ? 'Saved' : `🎁 Added for ${done} people`); if (done === tos.length) closeSheet(); else $('gGo').disabled = false;
   };
 }
 async function delGift(id) { if (confirm('Delete this gift?')) { await act('gift.del', { id }, 'Deleted'); closeSheet(); } }
