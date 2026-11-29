@@ -714,3 +714,5 @@ async function freshApp() {   // More > Get the latest version: drop the saved c
   }
   showLogin();
 })();
+
+// gate end-to-end test 2026-11-29 (comment only)
