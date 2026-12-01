@@ -98,7 +98,7 @@ const dots = () => $('ldots').querySelectorAll('i').forEach((d, i) => d.classLis
 $('lpad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map(k => k === '' ? '<span></span>' : `<button data-k="${k}">${k}</button>`).join('');
 $('lpad').querySelectorAll('button').forEach(b => b.onclick = async () => {
   const k = b.dataset.k; if (k === '⌫') PIN = PIN.slice(0, -1); else if (PIN.length < 4) PIN += k; dots();
-  if (PIN.length === 4) { try { const j = await call('/api/login', { user: LUSER.id, pin: PIN }); TOK = j.token; localStorage.setItem('np.tok', TOK); setState(j.state); $('login').style.display = 'none'; TAB = 'hq'; VIEWP = null; render(); toast(`Welcome, ${S.me.name}! 🎅`); }
+  if (PIN.length === 4) { try { const j = await call('/api/login', { user: LUSER.id, pin: PIN }); TOK = j.token; localStorage.setItem('np.tok', TOK); setState(j.state); $('login').style.display = 'none'; TAB = 'hq'; VIEWP = null; render(); trackSync(false); toast(`Welcome, ${S.me.name}! 🎅`); }
     catch (e) { PIN = ''; dots(); $('lerr').textContent = e.message; $('ldots').classList.add('shake'); setTimeout(() => $('ldots').classList.remove('shake'), 400); } }
 });
 $('lback').onclick = showLogin;
@@ -174,6 +174,19 @@ function etaText(e) {
   const s = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return diff < 0 ? '⚠ was due ' + s : diff === 0 ? '🎉 today' : diff === 1 ? 'tomorrow (' + s + ')' : 'by ' + s + ` (${diff} days)`;
 }
+let TRKINFO = null, TRKLAST = 0;
+async function trackSync(force) {   // asks the server to refresh carrier status for my ordered gifts (server keeps a 3 h cache, so this is cheap)
+  if (!S || kid() || !(S.gifts || []).some(g => g.track && g.status !== 'wrapped')) return;
+  if (!force && Date.now() - TRKLAST < 600000) return; TRKLAST = Date.now();
+  try { const j = await call('/api/act', { a: 'track.refresh', b: { force: !!force } }); TRKINFO = j.r; setState(j.state); render();
+    if (force) toast(j.r && Object.values(j.r.enabled || {}).some(Boolean) ? (j.r.changed ? '📦 Updated ' + j.r.changed + ' package' + (j.r.changed > 1 ? 's' : '') : 'Already up to date') : 'Live status is not connected yet. Tap Track on a package.', 3200); }
+  catch (e) { if (force) toast('⚠ ' + e.message, 3500); }
+}
+const TRKI = { pre: '🏷️', transit: '🚚', out: '🚐', delivered: '✅', exception: '⚠️', unknown: '📦' };
+function trkLine(g) {
+  const k = g.trk; if (!k || !k.st) return '';
+  return `<div style="font-size:12.5px;margin-top:2px">${TRKI[k.st] || '📦'} <span style="font-weight:700">${esc(k.txt || k.st)}</span>${k.where ? ' · ' + esc(k.where) : ''}${k.at ? ' · ' + esc(fmtD(k.at)) : ''}${k.auto ? ' · marked delivered for you' : ''}</div>`;
+}
 function incomingList() {
   return (S.gifts || []).filter(g => g.owner === uid() && (g.status === 'ordered' || (g.track && g.status === 'idea')) && g.status !== 'delivered' && g.status !== 'wrapped' && (g.status === 'ordered'))
     .sort((a, b) => (a.eta || '9999').localeCompare(b.eta || '9999'));
@@ -181,9 +194,9 @@ function incomingList() {
 function incomingCard(full) {
   if (kid()) return ''; const L = incomingList(); if (!L.length) return '';
   const rows = (full ? L : L.slice(0, 5)).map(g => { const c = carrierOf(g.track);
-    return `<div class="row"><span style="font-size:22px">${c ? c.ic : '📦'}</span><div class="t"><b>${esc(g.title)}</b><small>for ${esc(rName(g.to))} · ${esc(etaText(g.eta))}${c ? ' · ' + c.k + ' ' + esc(g.track) : ' · no tracking # yet'}</small></div>`
+    return `<div class="row"><span style="font-size:22px">${c ? c.ic : '📦'}</span><div class="t"><b>${esc(g.title)}</b><small>for ${esc(rName(g.to))} · ${esc(etaText(g.eta))}${c ? ' · ' + c.k + ' ' + esc(g.track) : ' · no tracking # yet'}</small>${trkLine(g)}</div>`
       + `<div class="two" style="gap:6px;margin:0">${c ? `<a class="btn sm" href="${c.url}" target="_blank" rel="noopener">Track</a>` : `<button class="btn sm ghost" onclick="addGift(null,null,'${g.id}')">＋ #</button>`}<button class="btn sm ghost" onclick="act('gift.status',{id:'${g.id}',status:'delivered'},'📬 Marked delivered')">✓ Here</button></div></div>`; }).join('');
-  return `<div class="h"><span>📦 On the way (${L.length})</span>${full ? '' : `<a class="lk" href="#" onclick="go('plan','gifts');return false">All →</a>`}</div><div class="card">${rows}${!full && L.length > 5 ? `<div class="mut" style="margin-top:6px">+ ${L.length - 5} more</div>` : ''}<div class="mut" style="margin-top:6px">Add a tracking # and an expected-by date to a gift (tap it). “Track” opens the carrier's page for the live status.</div></div>`;
+  return `<div class="h"><span>📦 On the way (${L.length})</span><span><a class="lk" href="#" onclick="trackSync(true);return false">↻ Refresh</a>${full ? '' : ` · <a class="lk" href="#" onclick="go('plan','gifts');return false">All →</a>`}</span></div><div class="card">${rows}${!full && L.length > 5 ? `<div class="mut" style="margin-top:6px">+ ${L.length - 5} more</div>` : ''}<div class="mut" style="margin-top:6px">${TRKINFO && Object.values(TRKINFO.enabled || {}).some(Boolean) ? 'Status refreshes when you open the app (about every 3 hours). ' : ''}Add a tracking # to a gift (tap it). “Track” opens the carrier's own page.</div></div>`;
 }
 // 🧝 11/28 (Natalie): gifts marked From = Elf. The elf picks one at random to deliver (same pick all day; tap to re-roll).
 let ELFROLL = 0;
@@ -737,11 +750,12 @@ async function freshApp() {   // More > Get the latest version: drop the saved c
 (async () => {
   const go0 = new URLSearchParams(location.search).get('go');
   if (TOK) {
-    try { setState(await call('/api/state')); $('login').style.display = 'none'; render(); if (go0 === 'snap' && !kid()) snapIdea(); if (go0 === 'lists') go('lists'); return; }
+    try { setState(await call('/api/state')); $('login').style.display = 'none'; render(); if (go0 === 'snap' && !kid()) snapIdea(); if (go0 === 'lists') go('lists'); trackSync(false); return; }
     catch (e) { if (TOK && /connection|napping/i.test(e.message)) { const c = localStorage.getItem('np.state'); if (c) { S = JSON.parse(c); OFFLINE = true; $('offline').style.display = 'block'; $('login').style.display = 'none'; render(); return; } } }
   }
   showLogin();
 })();
 
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOK) trackSync(false); });
 // gate end-to-end test 2026-11-29 (comment only)
 // runner end-to-end test 2026-12-01
