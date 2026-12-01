@@ -145,6 +145,7 @@ function vHQ() {
   let h = `<div class="card hero"><div class="gold" style="font-weight:800;letter-spacing:1px;font-size:12px">COUNTDOWN</div><div class="big">${n === 0 ? '🎄 Today!' : n}</div><div class="mut">${n === 0 ? 'Merry Christmas, ' + esc(S.me.name) + '!' : (n === 1 ? 'sleep' : 'sleeps') + ' till Christmas · ' + xd.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
     <div class="stat" style="margin-top:12px"><div><b>${wrapped}/${G.length}</b><small>Wrapped</small></div><div><b>${sent}/${cards.length}</b><small>Cards sent</small></div><div><b>${dishes}</b><small>Dishes I bring</small></div></div></div>`;
   h += elfCard();
+  h += incomingCard(false);
   const okq = (S.wishes || []).filter(w => w.ok === false && w.canApprove);
   if (okq.length) h += `<div class="h">🗳️ Gift ideas waiting for your OK (${okq.length})</div><div class="card">` + okq.slice(0, 6).map(w => `<div class="row"><span style="font-size:22px">💡</span><div class="t"><b>${esc(w.title)}</b><small>for ${esc(pName(w.for))} · from ${esc(pName(w.by))}${w.price ? ' · ' + money(w.price) : ''}</small></div><div class="two" style="gap:6px;margin:0"><button class="btn sm claim" onclick="approveWish('${w.id}')">👍 OK</button><button class="btn sm ghost" onclick="declineWish('${w.id}')">✕</button></div></div>`).join('') + `</div>`;
   const mineWait = (S.wishes || []).filter(w => w.ok === false && w.by === uid()); if (mineWait.length) h += `<div class="mut" style="margin:6px 4px">⏳ ${mineWait.length} of your suggestion${mineWait.length > 1 ? 's are' : ' is'} waiting for an OK.</div>`;
@@ -158,6 +159,31 @@ function vHQ() {
   const mem = (S.memories || []).filter(m => m.photo).slice(-3).reverse();
   if (mem.length) h += `<div class="h"><span>📸 Memories</span><a class="lk" href="#" onclick="go('season','memories');return false">All →</a></div><div class="gal">${mem.map(m => `<figure onclick="go('season','memories')">${img(m.photo, '')}<figcaption>${esc(m.caption || '')}<small>${esc(pName(m.by))}</small></figcaption></figure>`).join('')}</div>`;
   $('view').innerHTML = h;
+}
+// 📦 11/30 (Natalie): packages on the way. Tracking # + expected-by on a gift; the card lists what is coming, soonest first, with a Track link to the carrier.
+function carrierOf(n) {
+  n = String(n || '').replace(/\s+/g, '').toUpperCase(); if (!n) return null;
+  if (/^1Z[0-9A-Z]{16}$/.test(n)) return { k: 'UPS', ic: '🟤', url: 'https://www.ups.com/track?tracknum=' + n };
+  if (/^TBA\d{9,14}$/.test(n)) return { k: 'Amazon', ic: '📦', url: 'https://www.amazon.com/gp/css/order-history' };
+  if (/^(9[2-5]\d{18,24}|[A-Z]{2}\d{9}US)$/.test(n)) return { k: 'USPS', ic: '🔵', url: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=' + n };
+  if (/^(\d{12}|\d{15}|96\d{20})$/.test(n)) return { k: 'FedEx', ic: '🟣', url: 'https://www.fedex.com/fedextrack/?trknbr=' + n };
+  return { k: 'Carrier', ic: '📮', url: 'https://www.google.com/search?q=' + encodeURIComponent(n + ' package tracking') };
+}
+function etaText(e) {
+  if (!e) return 'no date yet'; const d = new Date(e + 'T12:00:00'), t = TODAY(), diff = Math.round((d - new Date(t.getFullYear(), t.getMonth(), t.getDate(), 12)) / 864e5);
+  const s = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return diff < 0 ? '⚠ was due ' + s : diff === 0 ? '🎉 today' : diff === 1 ? 'tomorrow (' + s + ')' : 'by ' + s + ` (${diff} days)`;
+}
+function incomingList() {
+  return (S.gifts || []).filter(g => g.owner === uid() && (g.status === 'ordered' || (g.track && g.status === 'idea')) && g.status !== 'delivered' && g.status !== 'wrapped' && (g.status === 'ordered'))
+    .sort((a, b) => (a.eta || '9999').localeCompare(b.eta || '9999'));
+}
+function incomingCard(full) {
+  if (kid()) return ''; const L = incomingList(); if (!L.length) return '';
+  const rows = (full ? L : L.slice(0, 5)).map(g => { const c = carrierOf(g.track);
+    return `<div class="row"><span style="font-size:22px">${c ? c.ic : '📦'}</span><div class="t"><b>${esc(g.title)}</b><small>for ${esc(rName(g.to))} · ${esc(etaText(g.eta))}${c ? ' · ' + c.k + ' ' + esc(g.track) : ' · no tracking # yet'}</small></div>`
+      + `<div class="two" style="gap:6px;margin:0">${c ? `<a class="btn sm" href="${c.url}" target="_blank" rel="noopener">Track</a>` : `<button class="btn sm ghost" onclick="addGift(null,null,'${g.id}')">＋ #</button>`}<button class="btn sm ghost" onclick="act('gift.status',{id:'${g.id}',status:'delivered'},'📬 Marked delivered')">✓ Here</button></div></div>`; }).join('');
+  return `<div class="h"><span>📦 On the way (${L.length})</span>${full ? '' : `<a class="lk" href="#" onclick="go('plan','gifts');return false">All →</a>`}</div><div class="card">${rows}${!full && L.length > 5 ? `<div class="mut" style="margin-top:6px">+ ${L.length - 5} more</div>` : ''}<div class="mut" style="margin-top:6px">Add a tracking # and an expected-by date to a gift (tap it). “Track” opens the carrier's page for the live status.</div></div>`;
 }
 // 🧝 11/28 (Natalie): gifts marked From = Elf. The elf picks one at random to deliver (same pick all day; tap to re-roll).
 let ELFROLL = 0;
@@ -265,6 +291,7 @@ function planGifts() {
   const totB = Object.values(S.budgets || {}).reduce((a, b) => a + Object.values(b).reduce((x, y) => x + y, 0), 0);
   let h = `<div class="stat"><div><b>${money(spent)}</b><small>Spent</small></div><div><b>${totB ? money(Math.max(0, totB - spent)) : '–'}</b><small>Left</small></div><div><b>${G.filter(g => g.status === 'wrapped').length}/${G.length}</b><small>Wrapped</small></div></div>`;
   if (totB) h += `<div class="bar" style="margin:8px 4px 0"><i class="${spent > totB ? 'over' : ''}" style="width:${Math.min(100, spent / totB * 100)}%"></i></div>`;
+  h += incomingCard(true);
   h += `<div class="chips" style="margin-top:12px">${[['all', 'All'], ['todo', 'Not wrapped'], ['idea', '💭 Ideas'], ['santa', '🎅 Santa'], ['stocking', '🧦 Stocking'], ['elf', '🧝 Elf']].map(([k, l]) => `<button class="${PF === k ? 'on' : ''}" onclick="PF='${k}';render()">${l}</button>`).join('')}<button onclick="printView('gifts')">🖨 Print</button><button onclick="printView('wrap')">🎀 Wrap list</button></div>`;
   const rs = planRecips(), keys = Object.keys(rs).sort((a, b) => rName(a.split('|')[1]).localeCompare(rName(b.split('|')[1])));
   const flt = g => PF === 'all' || (PF === 'todo' ? g.status !== 'wrapped' : PF === 'idea' ? g.status === 'idea' : g.from === PF);
@@ -306,14 +333,15 @@ function addGift(rk, own, id) {
     <label>Status</label>${seg('status', STK.map(k => [k, ST[k]]), g.status)}
     <label>From</label>${seg('from', Object.entries(FR).map(([k, v]) => [k, v[0] + ' ' + v[1]]), g.from)}
     <label>Category</label><select class="in" id="gCat">${Object.entries(C.categories).map(([k, v]) => `<option value="${k}" ${(g.cat || 'gift') === k ? 'selected' : ''}>${v[0]} ${v[1]}</option>`).join('')}</select>
-    <div class="two"><div><label>Link / notes</label><input class="in" id="gN" value="${esc(g.note || g.link)}" placeholder="Order #, tracking…"></div><div><label>Hiding spot 🤫</label><input class="in" id="gH" value="${esc(g.hide)}" placeholder="Closet, garage…"></div></div>
+    <div class="two"><div><label>Tracking # (optional)</label><input class="in" id="gTr" value="${esc(g.track)}" placeholder="1Z… / 9400… / 12 digits"></div><div><label>Expected by</label><input class="in" id="gE" type="date" value="${esc(g.eta)}"></div></div>
+    <div class="two"><div><label>Link / notes</label><input class="in" id="gN" value="${esc(g.note || g.link)}" placeholder="Order #…"></div><div><label>Hiding spot 🤫</label><input class="in" id="gH" value="${esc(g.hide)}" placeholder="Closet, garage…"></div></div>
     ${phField(g.photo, 'Picture of it')}
     <div style="display:flex;gap:8px;margin-top:14px">${id ? `<button class="btn ghost" onclick="delGift('${id}')">🗑</button>` : ''}<button class="btn wide" id="gGo">Save</button></div>`);
   bindSeg();
   const sel = $('gTo'); if (sel) { if (!g.to) sel.value = '__new'; var chk = () => $('gNew').style.display = sel.value === '__new' ? 'block' : 'none'; sel.onchange = chk; chk(); }
   else { const cnt = () => { const n = document.querySelectorAll('.rc:checked').length; $('gCnt').textContent = n ? '· ' + n + ' selected' : '· tick everyone getting it'; }; document.querySelectorAll('.rc').forEach(c => c.onchange = cnt); cnt(); }
   $('gGo').onclick = async () => {
-    const nt = $('gN').value, base = { owner: g.owner, title: $('gT').value, cost: $('gC').value, store: $('gS').value, status: segV('status'), from: segV('from'), cat: $('gCat').value, hide: $('gH').value, note: nt, link: /^https?:/.test(nt) ? nt : '' };
+    const nt = $('gN').value, base = { owner: g.owner, title: $('gT').value, cost: $('gC').value, store: $('gS').value, status: segV('status'), from: segV('from'), cat: $('gCat').value, hide: $('gH').value, track: $('gTr').value, eta: $('gE').value, note: nt, link: /^https?:/.test(nt) ? nt : '' };
     if (id) {   // editing one gift
       const to = sel.value === '__new' ? 'n:' + $('gNew').value.trim() : sel.value; if (to === 'n:') return toast('Who is it for?');
       const r = await act('gift.save', { id, ...base, to }, 'Saved'); await flushPhoto('gift', r); closeSheet(); return;
