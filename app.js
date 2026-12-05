@@ -725,8 +725,7 @@ function printView(kind) {
   if (kind === 'cards') h += `<h2>Christmas cards</h2><table>${(S.cards || []).map(c => `<tr><td><span class="box"></span>${c.sent ? '✓ ' : ''}${esc(c.name || rName(c.to))}</td><td>${esc(c.address || addrFor(c.to)).replace(/\n/g, '<br>')}</td></tr>`).join('') || '<tr><td>Nobody on the list yet</td></tr>'}</table>`;
   // on-screen preview (phones/home-screen apps often can't open the print dialog by themselves), with a Print button
   $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="try{window.print()}catch(e){toast('Use Share > Print in your browser')}">🖨 Print</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On iPhone: tap Print, or Share → Print.</span></div>` + h;
-  $('print').classList.add('show');
-  try { window.print(); } catch (e) { toast('Use Share > Print in your browser'); }
+  $('print').classList.add('show'); $('print').scrollTop = 0;
 }
 function closePrint() { $('print').classList.remove('show'); $('print').innerHTML = ''; }
 
