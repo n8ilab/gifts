@@ -724,8 +724,14 @@ function printView(kind) {
   if (kind === 'grocery') h += `<h2>Grocery list</h2><table>${groceryItems().map(i => `<tr><td><span class="box"></span>${esc(i.text)}${i.qty ? ' × ' + esc(i.qty) : ''}</td><td class="mut">${esc(i.src)}</td></tr>`).join('') || '<tr><td>Nothing yet</td></tr>'}</table>`;
   if (kind === 'cards') h += `<h2>Christmas cards</h2><table>${(S.cards || []).map(c => `<tr><td><span class="box"></span>${c.sent ? '✓ ' : ''}${esc(c.name || rName(c.to))}</td><td>${esc(c.address || addrFor(c.to)).replace(/\n/g, '<br>')}</td></tr>`).join('') || '<tr><td>Nobody on the list yet</td></tr>'}</table>`;
   // on-screen preview (phones/home-screen apps often can't open the print dialog by themselves), with a Print button
-  $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="try{window.print()}catch(e){toast('Use Share > Print in your browser')}">🖨 Print</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On iPhone: tap Print, or Share → Print.</span></div>` + h;
+  $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="try{window.print()}catch(e){toast('Tap Share to send it to your printer')}">🖨 Print</button><button class="btn ghost" onclick="printShare()">📤 Share / Save</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On iPhone: if Print does nothing, tap Share / Save, then choose Print.</span></div><div id="pvBody">` + h + `</div>`;
   $('print').classList.add('show'); $('print').scrollTop = 0;
+}
+async function printShare() {   // iPhone home-screen apps can't open the print dialog: hand the list to the share sheet (it has Print) or copy it
+  const el = $('pvBody'); const txt = el ? (el.innerText || el.textContent || '').trim() : '';
+  if (!txt) return toast('Nothing to share');
+  try { if (navigator.share) { await navigator.share({ title: 'North Pole list', text: txt }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it into Notes or Mail to print.'); } catch (e) { toast('Could not share. Take a screenshot instead.'); }
 }
 function closePrint() { $('print').classList.remove('show'); $('print').innerHTML = ''; }
 
