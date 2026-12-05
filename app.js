@@ -724,14 +724,86 @@ function printView(kind) {
   if (kind === 'grocery') h += `<h2>Grocery list</h2><table>${groceryItems().map(i => `<tr><td><span class="box"></span>${esc(i.text)}${i.qty ? ' × ' + esc(i.qty) : ''}</td><td class="mut">${esc(i.src)}</td></tr>`).join('') || '<tr><td>Nothing yet</td></tr>'}</table>`;
   if (kind === 'cards') h += `<h2>Christmas cards</h2><table>${(S.cards || []).map(c => `<tr><td><span class="box"></span>${c.sent ? '✓ ' : ''}${esc(c.name || rName(c.to))}</td><td>${esc(c.address || addrFor(c.to)).replace(/\n/g, '<br>')}</td></tr>`).join('') || '<tr><td>Nobody on the list yet</td></tr>'}</table>`;
   // on-screen preview (phones/home-screen apps often can't open the print dialog by themselves), with a Print button
-  $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="try{window.print()}catch(e){toast('Tap Share to send it to your printer')}">🖨 Print</button><button class="btn ghost" onclick="printShare()">📤 Share / Save</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On iPhone: if Print does nothing, tap Share / Save, then choose Print.</span></div><div id="pvBody">` + h + `</div>`;
+  $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="printNow()">🖨 Print</button><button class="btn ghost" onclick="printShare()">📤 Share / Save PDF</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On a phone, Print makes a PDF you can print or save.</span></div><div id="pvBody">` + h + `</div>`;
   $('print').classList.add('show'); $('print').scrollTop = 0;
 }
-async function printShare() {   // iPhone home-screen apps can't open the print dialog: hand the list to the share sheet (it has Print) or copy it
-  const el = $('pvBody'); const txt = el ? (el.innerText || el.textContent || '').trim() : '';
-  if (!txt) return toast('Nothing to share');
-  try { if (navigator.share) { await navigator.share({ title: 'North Pole list', text: txt }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it into Notes or Mail to print.'); } catch (e) { toast('Could not share. Take a screenshot instead.'); }
+function printNow() {   // phones: make a PDF (organized, with check boxes); computers: normal print dialog
+  let touch = false; try { touch = window.matchMedia('(pointer:coarse)').matches; } catch (e) {}
+  if (touch) return printShare();
+  try { window.print(); } catch (e) { printShare(); }
+}
+// ---- tiny PDF maker (plain text + check boxes, no libraries)
+function pdfClean(s) { return String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').replace(/ +/g, ' ').trim(); }
+function pdfEsc(s) { return s.replace(/[\\()]/g, '\\$&'); }
+function pdfWrap(s, w, sz) {
+  const n = Math.max(4, Math.floor(w / (sz * 0.5))), out = [];
+  String(s == null ? '' : s).split('\n').forEach(par => {
+    par = pdfClean(par); if (!par) return;
+    let line = '';
+    par.split(' ').forEach(word => {
+      while (word.length > n) { if (line) { out.push(line); line = ''; } out.push(word.slice(0, n)); word = word.slice(n); }
+      if (!line) line = word; else if ((line + ' ' + word).length <= n) line += ' ' + word; else { out.push(line); line = word; }
+    });
+    if (line) out.push(line);
+  });
+  return out;
+}
+function buildPdf(el) {
+  const W = 612, H = 792, M = 48, CW = W - 2 * M;
+  const pages = [[]]; let y = H - M;
+  const cur = () => pages[pages.length - 1];
+  const need = h => { if (y - h < M) { pages.push([]); y = H - M; } };
+  const put = (s, x, base, sz, bold) => { if (s) cur().push('BT /' + (bold ? 'F2' : 'F1') + ' ' + sz + ' Tf ' + x.toFixed(1) + ' ' + base.toFixed(1) + ' Td (' + pdfEsc(s) + ') Tj ET'); };
+  const para = (text, sz, bold, gap) => { const ls = pdfWrap(text, CW, sz); need(ls.length * (sz + 3) + gap); y -= gap; ls.forEach(l => { y -= sz + 3; put(l, M, y + 3, sz, bold); }); };
+  Array.from(el.children).forEach(node => {
+    const tag = node.tagName;
+    if (tag === 'H1') para(node.innerText, 20, true, 0);
+    else if (tag === 'H2') { para(node.innerText, 14, true, 10); cur().push('0.6 G 0.7 w ' + M + ' ' + (y - 1).toFixed(1) + ' m ' + (W - M) + ' ' + (y - 1).toFixed(1) + ' l S'); y -= 4; }
+    else if (tag === 'TABLE') {
+      const rows = Array.from(node.querySelectorAll('tr')); if (!rows.length) return;
+      const nc = Math.max(...rows.map(r => r.children.length)), wt = [];
+      for (let j = 0; j < nc; j++) wt[j] = Math.max(4, ...rows.map(r => r.children[j] ? Math.min(28, (r.children[j].innerText || '').length + (r.children[j].querySelector('.box') ? 3 : 0)) : 3));
+      const tot = wt.reduce((a, b) => a + b, 0), cw = wt.map(v => CW * v / tot), sz = 10;
+      rows.forEach(r => {
+        const cells = Array.from(r.children), head = cells.length && cells[0].tagName === 'TH' || (cells.length > 1 && cells.every(c => c.tagName === 'TH'));
+        const cl = cells.map((c, j) => { const bx = !!c.querySelector('.box'), ls = pdfWrap(c.innerText || '', cw[j] - 8 - (bx ? 14 : 0), sz); return { bx, ls }; });
+        const rh = Math.max(1, ...cl.map(c => c.ls.length)) * (sz + 3) + 6;
+        need(rh); const top = y; let x = M;
+        cl.forEach((c, j) => {
+          if (c.bx) cur().push('0.2 G 0.8 w ' + (x + 2) + ' ' + (top - sz - 3).toFixed(1) + ' 9 9 re S');
+          c.ls.forEach((l, k) => put(l, x + 2 + (c.bx ? 14 : 0), top - 3 - sz - k * (sz + 3) + 2, sz, head));
+          x += cw[j];
+        });
+        y = top - rh; cur().push('0.8 G 0.5 w ' + M + ' ' + y.toFixed(1) + ' m ' + (W - M) + ' ' + y.toFixed(1) + ' l S');
+      });
+      y -= 4;
+    } else { const t = node.innerText || ''; if (t.trim()) para(t, 10, false, 3); }
+  });
+  let out = '%PDF-1.4\n'; const offs = [];
+  const add = (n, body) => { offs[n] = out.length; out += n + ' 0 obj\n' + body + '\nendobj\n'; };
+  const np = pages.length, kids = pages.map((p, i) => (5 + 2 * i) + ' 0 R').join(' ');
+  add(1, '<</Type/Catalog/Pages 2 0 R>>'); add(2, '<</Type/Pages/Kids [' + kids + ']/Count ' + np + '>>');
+  add(3, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'); add(4, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>');
+  pages.forEach((p, i) => {
+    const s = p.join('\n');
+    add(5 + 2 * i, '<</Type/Page/Parent 2 0 R/MediaBox [0 0 ' + W + ' ' + H + ']/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + 2 * i) + ' 0 R>>');
+    add(6 + 2 * i, '<</Length ' + s.length + '>>\nstream\n' + s + '\nendstream');
+  });
+  const xr = out.length, total = 5 + 2 * np;
+  out += 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  for (let n = 1; n < total; n++) out += String(offs[n]).padStart(10, '0') + ' 00000 n \n';
+  out += 'trailer\n<</Size ' + total + '/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF';
+  const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+async function printShare() {   // make a PDF of the list and hand it to the phone (share sheet has Print / Save to Files), else open/download it
+  const el = $('pvBody'); if (!el || !(el.innerText || '').trim()) return toast('Nothing to share');
+  let blob; try { blob = buildPdf(el); } catch (e) { return toast('Could not make the PDF. Take a screenshot instead.'); }
+  const file = new File([blob], 'North-Pole-list.pdf', { type: 'application/pdf' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'North Pole list' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(blob);
+  try { const a = document.createElement('a'); a.href = url; a.download = 'North-Pole-list.pdf'; a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { window.open(url, '_blank'); }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function closePrint() { $('print').classList.remove('show'); $('print').innerHTML = ''; }
 
