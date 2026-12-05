@@ -719,12 +719,16 @@ function resetSheet() {
 function printView(kind) {
   const G = (S.gifts || []).filter(g => g.owner === uid()), by = {}; G.forEach(g => (by[g.to] = by[g.to] || []).push(g));
   let h = `<h1>🎄 North Pole · ${esc(S.me.name)}</h1><div class="mut">${new Date().toLocaleDateString()} · ${days()} days till Christmas</div>`;
-  if (kind === 'gifts') h += Object.entries(by).map(([rk, gs]) => `<h2>${esc(rName(rk))} <span class="mut">${money(gs.reduce((a, g) => a + g.cost, 0))}</span></h2><table>${gs.map(g => `<tr><td><span class="box"></span>${esc(g.title)}</td><td>${ST[g.status]}</td><td>${FR[g.from][1]}</td><td>${esc(g.store)}</td><td style="text-align:right">${money(g.cost)}</td></tr>`).join('')}</table>`).join('') || '<p>No gifts yet.</p>';
-  if (kind === 'wrap') { const todo = G.filter(g => g.status !== 'idea'); h += `<h2>Wrapping schedule</h2><p class="mut">${todo.filter(g => g.status === 'wrapped').length}/${todo.length} wrapped</p><table><tr><th></th><th>Gift</th><th>For</th><th>From</th><th>Hidden</th><th>Status</th></tr>${todo.sort((a, b) => rName(a.to).localeCompare(rName(b.to))).map(g => `<tr><td><span class="box"></span></td><td>${esc(g.title)}</td><td>${esc(rName(g.to))}</td><td>${FR[g.from][1]}</td><td>${esc(g.hide)}</td><td>${ST[g.status]}</td></tr>`).join('')}</table>`; }
+  if (kind === 'gifts') h += Object.entries(by).map(([rk, gs]) => `<h2>${esc(rName(rk))} <span class="mut">${money(gs.reduce((a, g) => a + g.cost, 0))}</span></h2><table>${gs.map(g => `<tr><td><span class="box"></span>${esc(g.title)}</td><td>${ST[g.status] || ''}</td><td>${(FR[g.from] || FR.parent)[1]}</td><td>${esc(g.store)}</td><td style="text-align:right">${money(g.cost)}</td></tr>`).join('')}</table>`).join('') || '<p>No gifts yet.</p>';
+  if (kind === 'wrap') { const todo = G.filter(g => g.status !== 'idea'); h += `<h2>Wrapping schedule</h2><p class="mut">${todo.filter(g => g.status === 'wrapped').length}/${todo.length} wrapped</p><table><tr><th></th><th>Gift</th><th>For</th><th>From</th><th>Hidden</th><th>Status</th></tr>${todo.sort((a, b) => rName(a.to).localeCompare(rName(b.to))).map(g => `<tr><td><span class="box"></span></td><td>${esc(g.title)}</td><td>${esc(rName(g.to))}</td><td>${(FR[g.from] || FR.parent)[1]}</td><td>${esc(g.hide)}</td><td>${ST[g.status] || ''}</td></tr>`).join('')}</table>`; }
   if (kind === 'grocery') h += `<h2>Grocery list</h2><table>${groceryItems().map(i => `<tr><td><span class="box"></span>${esc(i.text)}${i.qty ? ' × ' + esc(i.qty) : ''}</td><td class="mut">${esc(i.src)}</td></tr>`).join('') || '<tr><td>Nothing yet</td></tr>'}</table>`;
   if (kind === 'cards') h += `<h2>Christmas cards</h2><table>${(S.cards || []).map(c => `<tr><td><span class="box"></span>${c.sent ? '✓ ' : ''}${esc(c.name || rName(c.to))}</td><td>${esc(c.address || addrFor(c.to)).replace(/\n/g, '<br>')}</td></tr>`).join('') || '<tr><td>Nobody on the list yet</td></tr>'}</table>`;
-  $('print').innerHTML = h; setTimeout(() => window.print(), 50);
+  // on-screen preview (phones/home-screen apps often can't open the print dialog by themselves), with a Print button
+  $('print').innerHTML = `<div class="pvbar"><button class="btn" onclick="try{window.print()}catch(e){toast('Use Share > Print in your browser')}">🖨 Print</button><button class="btn ghost" onclick="closePrint()">✕ Close</button><span class="mut">On iPhone: tap Print, or Share → Print.</span></div>` + h;
+  $('print').classList.add('show');
+  try { window.print(); } catch (e) { toast('Use Share > Print in your browser'); }
 }
+function closePrint() { $('print').classList.remove('show'); $('print').innerHTML = ''; }
 
 // ---------- sheets, snow, boot
 function sheet(h) { $('sh').innerHTML = h; $('sheet').classList.add('on'); hydrate(); }
